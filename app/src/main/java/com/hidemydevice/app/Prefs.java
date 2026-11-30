@@ -13,6 +13,14 @@ final class Prefs {
     /** boolean, default false: replace every set value with a fresh random one per app start. */
     static final String RANDOM_EACH_LAUNCH = "random_each_launch";
 
+    /**
+     * boolean, default true: ask GitHub once a day whether a newer release exists. The only network
+     * access the project makes; see {@link UpdateChecker}.
+     */
+    static final String CHECK_UPDATES = "check_updates";
+    /** long: when the last update check ran, so opening the app does not mean a request. */
+    static final String LAST_UPDATE_CHECK = "last_update_check";
+
     // Profiles
     static final String ACTIVE_PROFILE_ID = "active_profile_id";
     static final String PROFILES_DATA = "profiles_data";

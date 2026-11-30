@@ -4,7 +4,11 @@ import android.accounts.Account;
 import android.accounts.AccountManager;
 import android.bluetooth.BluetoothAdapter;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
 import android.location.Location;
 import android.location.LocationManager;
 import android.media.MediaDrm;
@@ -36,6 +40,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -173,26 +178,109 @@ public class Hook implements IXposedHookLoadPackage {
         setBuildField("BRAND", v.get(Field.BRAND));
         setBuildField("MANUFACTURER", v.get(Field.MANUFACTURER));
         setBuildField("MODEL", v.get(Field.MODEL));
+        setBuildField("DEVICE", v.get(Field.DEVICE));
+        setBuildField("PRODUCT", v.get(Field.PRODUCT));
+        setBuildField("BOARD", v.get(Field.BOARD));
+        setBuildField("HARDWARE", v.get(Field.HARDWARE));
+        setBuildField("BOOTLOADER", v.get(Field.BOOTLOADER));
+        setBuildField("ID", v.get(Field.BUILD_ID));
+        setBuildField("FINGERPRINT", v.get(Field.FINGERPRINT));
+        setVersionField("INCREMENTAL", v.get(Field.BUILD_INCREMENTAL));
+        setVersionField("SECURITY_PATCH", v.get(Field.SECURITY_PATCH));
 
         String serial = v.get(Field.HARDWARE_ID);
-        if (serial == null) {
+        if (serial != null) {
+            setBuildField("SERIAL", serial);
+            constant(Build.class, "getSerial", serial);
+        }
+        hookSystemProperties(v, serial);
+    }
+
+    /**
+     * The {@code ro.*} properties behind the {@link Build} fields. Setting the Java constants alone
+     * is not enough: plenty of detection reads the properties directly, and an app that finds
+     * {@code ro.product.model} disagreeing with {@code Build.MODEL} has learnt more than if neither
+     * had been touched.
+     *
+     * <p>Partition-qualified aliases ({@code ro.product.vendor.model}, {@code .system.},
+     * {@code .odm.}, {@code .vendor_dlkm.} and friends) are matched by suffix so a new partition
+     * prefix on a future release does not quietly leak the real value.
+     */
+    private static void hookSystemProperties(Map<Field, String> v, String serial) {
+        Map<String, String> exact = new HashMap<>();
+        Map<String, String> productSuffix = new HashMap<>();
+
+        put(productSuffix, "brand", v.get(Field.BRAND));
+        put(productSuffix, "manufacturer", v.get(Field.MANUFACTURER));
+        put(productSuffix, "model", v.get(Field.MODEL));
+        put(productSuffix, "device", v.get(Field.DEVICE));
+        put(productSuffix, "name", v.get(Field.PRODUCT));
+        put(productSuffix, "board", v.get(Field.BOARD));
+
+        put(exact, "ro.product.board", v.get(Field.BOARD));
+        put(exact, "ro.board.platform", v.get(Field.BOARD));
+        put(exact, "ro.hardware", v.get(Field.HARDWARE));
+        put(exact, "ro.boot.hardware", v.get(Field.HARDWARE));
+        put(exact, "ro.bootloader", v.get(Field.BOOTLOADER));
+        put(exact, "ro.boot.bootloader", v.get(Field.BOOTLOADER));
+        put(exact, "ro.build.id", v.get(Field.BUILD_ID));
+        put(exact, "ro.build.display.id", v.get(Field.BUILD_ID));
+        put(exact, "ro.build.version.incremental", v.get(Field.BUILD_INCREMENTAL));
+        put(exact, "ro.build.version.security_patch", v.get(Field.SECURITY_PATCH));
+        put(exact, "ro.vendor.build.security_patch", v.get(Field.SECURITY_PATCH));
+        put(exact, "ro.serialno", serial);
+        put(exact, "ro.boot.serialno", serial);
+
+        String fingerprint = v.get(Field.FINGERPRINT);
+        if (fingerprint != null) {
+            for (String key : new String[]{"ro.build.fingerprint", "ro.vendor.build.fingerprint",
+                    "ro.system.build.fingerprint", "ro.odm.build.fingerprint",
+                    "ro.product.build.fingerprint", "ro.bootimage.build.fingerprint"}) {
+                exact.put(key, fingerprint);
+            }
+        }
+        if (exact.isEmpty() && productSuffix.isEmpty()) {
             return;
         }
-        setBuildField("SERIAL", serial);
-        constant(Build.class, "getSerial", serial);
-        try {
-            Class<?> systemProperties = XposedHelpers.findClass("android.os.SystemProperties", null);
-            hookAll(systemProperties, "get", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    Object key = param.args.length > 0 ? param.args[0] : null;
-                    if ("ro.serialno".equals(key) || "ro.boot.serialno".equals(key)) {
-                        param.setResult(serial);
-                    }
+
+        Class<?> systemProperties =
+                XposedHelpers.findClassIfExists("android.os.SystemProperties", null);
+        if (systemProperties == null) {
+            XposedBridge.log(TAG + "no android.os.SystemProperties");
+            return;
+        }
+        hookAll(systemProperties, "get", new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (param.args.length == 0 || !(param.args[0] instanceof String)) {
+                    return;
                 }
-            });
+                String key = (String) param.args[0];
+                String value = exact.get(key);
+                if (value == null && key.startsWith("ro.product.")) {
+                    value = productSuffix.get(key.substring(key.lastIndexOf('.') + 1));
+                }
+                if (value != null) {
+                    param.setResult(value);
+                }
+            }
+        });
+    }
+
+    private static void put(Map<String, String> target, String key, String value) {
+        if (value != null) {
+            target.put(key, value);
+        }
+    }
+
+    private static void setVersionField(String name, String value) {
+        if (value == null) {
+            return;
+        }
+        try {
+            XposedHelpers.setStaticObjectField(Build.VERSION.class, name, value);
         } catch (Throwable t) {
-            XposedBridge.log(TAG + t);
+            XposedBridge.log(TAG + "Build.VERSION." + name + ": " + t);
         }
     }
 
@@ -594,14 +682,92 @@ public class Hook implements IXposedHookLoadPackage {
 
     private static void hookHiddenApps(Map<Field, String> v) {
         Set<String> hidden = csv(v.get(Field.HIDDEN_APPS));
-        if (hidden.isEmpty()) {
-            return;
-        }
+        // The module conceals itself whether or not a hide list was configured. A tool whose job is
+        // concealment should not be the one package every scoped app can still enumerate.
+        hidden.add(Prefs.PACKAGE);
+
         Class<?> pm = XposedHelpers.findClassIfExists(PACKAGE_MANAGER_CLASS, null);
         if (pm == null) {
             XposedBridge.log(TAG + "no " + PACKAGE_MANAGER_CLASS);
             return;
         }
+
+        // Filtering the two list APIs is not enough on its own. Detection almost never enumerates;
+        // it asks for the package it already suspects, so the by-name lookups have to fail the same
+        // way they would for a package that genuinely is not installed.
+        XC_MethodHook notInstalled = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (param.args.length > 0 && param.args[0] instanceof String
+                        && hidden.contains(param.args[0])) {
+                    param.setThrowable(
+                            new PackageManager.NameNotFoundException((String) param.args[0]));
+                }
+            }
+        };
+        // Only methods that declare NameNotFoundException; throwing it from one that does not
+        // would surface as an UndeclaredThrowableException and be louder than the real answer.
+        hookAll(pm, "getPackageInfo", notInstalled);
+        hookAll(pm, "getPackageInfoAsUser", notInstalled);
+        hookAll(pm, "getApplicationInfo", notInstalled);
+        hookAll(pm, "getApplicationInfoAsUser", notInstalled);
+        hookAll(pm, "getPackageUid", notInstalled);
+        hookAll(pm, "getPackageUidAsUser", notInstalled);
+        hookAll(pm, "getPackageGids", notInstalled);
+
+        XC_MethodHook noIntent = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (param.args.length > 0 && param.args[0] instanceof String
+                        && hidden.contains(param.args[0])) {
+                    param.setResult(null);
+                }
+            }
+        };
+        hookAll(pm, "getLaunchIntentForPackage", noIntent);
+        hookAll(pm, "getLeanbackLaunchIntentForPackage", noIntent);
+
+        // An app that resolves an intent can discover a package without ever naming it.
+        XC_MethodHook filterResolveInfo = new XC_MethodHook() {
+            @Override
+            @SuppressWarnings("unchecked")
+            protected void afterHookedMethod(MethodHookParam param) {
+                Object result = param.getResult();
+                if (result instanceof List) {
+                    List<Object> kept = new ArrayList<>();
+                    for (Object info : (List<Object>) result) {
+                        if (!hidden.contains(resolvedPackage(info))) {
+                            kept.add(info);
+                        }
+                    }
+                    param.setResult(kept);
+                } else if (result != null && hidden.contains(resolvedPackage(result))) {
+                    param.setResult(null);
+                }
+            }
+        };
+        for (String name : new String[]{"queryIntentActivities", "queryIntentActivityOptions",
+                "queryIntentServices", "queryBroadcastReceivers", "queryContentProviders",
+                "resolveActivity", "resolveService", "resolveContentProvider"}) {
+            hookAll(pm, name, filterResolveInfo);
+        }
+
+        hookAll(pm, "getPackagesForUid", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                String[] packages = (String[]) param.getResult();
+                if (packages == null) {
+                    return;
+                }
+                List<String> kept = new ArrayList<>();
+                for (String name : packages) {
+                    if (!hidden.contains(name)) {
+                        kept.add(name);
+                    }
+                }
+                param.setResult(kept.isEmpty() ? null : kept.toArray(new String[0]));
+            }
+        });
 
         hookAll(pm, "getInstalledPackages", new XC_MethodHook() {
             @Override
@@ -722,6 +888,30 @@ public class Hook implements IXposedHookLoadPackage {
             return true;
         }
         return host.startsWith("10.") || host.startsWith("192.168.") || host.endsWith(".local");
+    }
+
+    /**
+     * The package behind a {@link ResolveInfo}, {@link ProviderInfo} or the raw component info the
+     * query APIs hand back, or null when it carries none.
+     */
+    private static String resolvedPackage(Object info) {
+        if (info instanceof ResolveInfo) {
+            ResolveInfo resolve = (ResolveInfo) info;
+            if (resolve.activityInfo != null) {
+                return resolve.activityInfo.packageName;
+            }
+            if (resolve.serviceInfo != null) {
+                return resolve.serviceInfo.packageName;
+            }
+            if (resolve.providerInfo != null) {
+                return resolve.providerInfo.packageName;
+            }
+        } else if (info instanceof ProviderInfo) {
+            return ((ProviderInfo) info).packageName;
+        } else if (info instanceof ComponentInfo) {
+            return ((ComponentInfo) info).packageName;
+        }
+        return null;
     }
 
     /** The trimmed, non-empty entries of a comma-separated preference value. */

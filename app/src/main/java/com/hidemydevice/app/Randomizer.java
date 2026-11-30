@@ -1,5 +1,7 @@
 package com.hidemydevice.app;
 
+import android.os.Build;
+
 import java.security.SecureRandom;
 import java.util.EnumMap;
 import java.util.Locale;
@@ -33,19 +35,26 @@ final class Randomizer {
             {"50501", "Telstra", "au", "61", "Australia/Sydney", "-33.8688", "151.2093"},
     };
 
-    /** Build.BRAND, Build.MANUFACTURER, Build.MODEL. */
+    /**
+     * One real handset per row: brand, manufacturer, model, device codename, product, board,
+     * hardware, build id, build incremental, security patch.
+     *
+     * <p>The codename and board are what give the spoof away when they are left alone. A device
+     * calling itself a Pixel 7 while reporting {@code board=goldfish_x86_64} has told the app both
+     * that it is lying and that it is an emulator, so these move together with the model.
+     */
     private static final String[][] DEVICES = {
-            {"google", "Google", "Pixel 7"},
-            {"google", "Google", "Pixel 6a"},
-            {"google", "Google", "Pixel 8 Pro"},
-            {"samsung", "samsung", "SM-S918B"},
-            {"samsung", "samsung", "SM-A546B"},
-            {"samsung", "samsung", "SM-G991B"},
-            {"OnePlus", "OnePlus", "CPH2449"},
-            {"Xiaomi", "Xiaomi", "2201123G"},
-            {"Redmi", "Xiaomi", "23021RAAEG"},
-            {"motorola", "motorola", "moto g84 5G"},
-            {"Nokia", "HMD Global", "Nokia G42 5G"},
+            {"google", "Google", "Pixel 7", "panther", "panther", "panther", "panther", "AP2A.240905.003", "12231197", "2024-09-05"},
+            {"google", "Google", "Pixel 6a", "bluejay", "bluejay", "bluejay", "bluejay", "AP2A.240905.003", "12231197", "2024-09-05"},
+            {"google", "Google", "Pixel 8 Pro", "husky", "husky", "husky", "husky", "AP2A.240905.003", "12231197", "2024-09-05"},
+            {"samsung", "samsung", "SM-S918B", "dm3q", "dm3qxxx", "kalama", "qcom", "UP1A.231005.007", "S918BXXU5CXD1", "2024-08-01"},
+            {"samsung", "samsung", "SM-A546B", "a54x", "a54xnaxx", "s5e8835", "s5e8835", "UP1A.231005.007", "A546BXXU5CXD2", "2024-08-01"},
+            {"samsung", "samsung", "SM-G991B", "o1s", "o1sxxx", "exynos2100", "exynos2100", "UP1A.231005.007", "G991BXXS9DXD1", "2024-07-01"},
+            {"OnePlus", "OnePlus", "CPH2449", "OP594DL1", "CPH2449", "kalama", "qcom", "UKQ1.230924.001", "CPH2449_14.0.0.700", "2024-08-05"},
+            {"Xiaomi", "Xiaomi", "2201123G", "cupid", "cupid", "taro", "qcom", "UKQ1.230804.001", "V816.0.3.0.ULCMIXM", "2024-07-01"},
+            {"Redmi", "Xiaomi", "23021RAAEG", "sapphire", "sapphire_global", "holi", "qcom", "UKQ1.230804.001", "V816.0.5.0.UMRMIXM", "2024-07-01"},
+            {"motorola", "motorola", "moto g84 5G", "bangkk", "bangkk_retail", "holi", "qcom", "U1TDS34.82-12-7", "7bc27", "2024-06-01"},
+            {"Nokia", "HMD Global", "Nokia G42 5G", "RHO_sprout", "RHO_00WW", "holi", "qcom", "U1TOS34.37-10-2", "2f1a9", "2024-05-05"},
     };
 
     private static final String[] SSID_PREFIXES = {
@@ -74,6 +83,15 @@ final class Randomizer {
             case BRAND:
             case MANUFACTURER:
             case MODEL:
+            case DEVICE:
+            case PRODUCT:
+            case BOARD:
+            case HARDWARE:
+            case BOOTLOADER:
+            case BUILD_ID:
+            case BUILD_INCREMENTAL:
+            case SECURITY_PATCH:
+            case FINGERPRINT:
                 putDevice(values, pick(DEVICES));
                 break;
             case TIMEZONE:
@@ -134,6 +152,26 @@ final class Randomizer {
         values.put(Field.BRAND, device[0]);
         values.put(Field.MANUFACTURER, device[1]);
         values.put(Field.MODEL, device[2]);
+        values.put(Field.DEVICE, device[3]);
+        values.put(Field.PRODUCT, device[4]);
+        values.put(Field.BOARD, device[5]);
+        values.put(Field.HARDWARE, device[6]);
+        values.put(Field.BUILD_ID, device[7]);
+        values.put(Field.BUILD_INCREMENTAL, device[8]);
+        values.put(Field.SECURITY_PATCH, device[9]);
+        values.put(Field.BOOTLOADER, "unknown");
+        values.put(Field.FINGERPRINT, fingerprint(device));
+    }
+
+    /**
+     * The canonical {@code brand/product/device:release/id/incremental:type/tags} form.
+     *
+     * <p>The release comes from the running device rather than the table: the OS version is not
+     * spoofed, so claiming one here would contradict {@code Build.VERSION.RELEASE} and SDK_INT.
+     */
+    private static String fingerprint(String[] device) {
+        return device[0] + "/" + device[4] + "/" + device[3] + ":" + Build.VERSION.RELEASE
+                + "/" + device[7] + "/" + device[8] + ":user/release-keys";
     }
 
     private static String single(Field field, String operatorCode) {

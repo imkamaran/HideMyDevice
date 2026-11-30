@@ -20,6 +20,18 @@ enum Field {
     BRAND(Category.MODEL, "brand", "Device Brand", "Up to 32 characters", ".{1,32}", Field.TEXT),
     MANUFACTURER(Category.MODEL, "manufacturer", "Device Manufacturer", "Up to 32 characters", ".{1,32}", Field.TEXT),
     MODEL(Category.MODEL, "model", "Device Model", "Up to 32 characters", ".{1,32}", Field.TEXT),
+    // A spoofed model that leaves these at the real values contradicts itself: anything comparing
+    // MODEL against FINGERPRINT or ro.product.* sees an emulator wearing a phone's name.
+    DEVICE(Category.MODEL, "device", "Device Codename", "e.g. panther", Field.BUILD_TOKEN, Field.TEXT),
+    PRODUCT(Category.MODEL, "product", "Product Name", "e.g. panther", Field.BUILD_TOKEN, Field.TEXT),
+    BOARD(Category.MODEL, "board", "Board", "e.g. panther", Field.BUILD_TOKEN, Field.TEXT),
+    HARDWARE(Category.MODEL, "hardware", "Hardware", "e.g. panther or qcom", Field.BUILD_TOKEN, Field.TEXT),
+    BOOTLOADER(Category.MODEL, "bootloader", "Bootloader", "Up to 32 characters", "[A-Za-z0-9_.:+-]{1,32}", Field.TEXT),
+    BUILD_ID(Category.MODEL, "build_id", "Build ID", "e.g. AP2A.240905.003", "[A-Za-z0-9._-]{1,32}", Field.TEXT),
+    BUILD_INCREMENTAL(Category.MODEL, "build_incremental", "Build Incremental", "e.g. 12231197", "[A-Za-z0-9._-]{1,48}", Field.TEXT),
+    SECURITY_PATCH(Category.MODEL, "security_patch", "Security Patch", "YYYY-MM-DD", "\\d{4}-\\d{2}-\\d{2}", Field.TEXT),
+    FINGERPRINT(Category.MODEL, "fingerprint", "Build Fingerprint", "brand/product/device:release/id/incremental:type/tags",
+            "[A-Za-z0-9._/:+-]{10,160}", Field.TEXT),
 
     WIFI_MAC(Category.NETWORK, "wifi_mac", "MAC Address", "aa:bb:cc:dd:ee:ff", Field.MAC, Field.TEXT),
     BSSID(Category.NETWORK, "bssid", "MAC BSSID", "aa:bb:cc:dd:ee:ff", Field.MAC, Field.TEXT),
@@ -61,6 +73,7 @@ enum Field {
     private static final int COORDINATE = InputType.TYPE_CLASS_NUMBER
             | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
     private static final String MAC = "([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}";
+    private static final String BUILD_TOKEN = "[A-Za-z0-9_+.-]{1,32}";
     private static final boolean CONFIG = false;
 
     final Category category;

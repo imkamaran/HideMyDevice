@@ -1,10 +1,12 @@
 package com.hidemydevice.app;
 
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Build;
@@ -75,6 +77,7 @@ public class MainActivity extends AppCompatActivity {
             new Toggle(R.id.spoof_wifi_scans, Prefs.SPOOF_WIFI_SCANS, false),
             new Toggle(R.id.realistic_sensors, Prefs.REALISTIC_SENSORS, false),
             new Toggle(R.id.proxy_enabled, Prefs.PROXY_ENABLED, false),
+            new Toggle(R.id.check_updates, Prefs.CHECK_UPDATES, true),
     };
 
     private final Map<Field, TextView> valueViews = new EnumMap<>(Field.class);
@@ -94,6 +97,10 @@ public class MainActivity extends AppCompatActivity {
             new ActivityResultContracts.CreateDocument("application/json"), this::exportTo);
     private final ActivityResultLauncher<String[]> importLauncher = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(), this::importFrom);
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                // Nothing to do either way: the snackbar covers the refusal.
+            });
 
     /** Replaced by {@link Hook} to return true when the framework has loaded the module. */
     public static boolean isModuleActive() {
@@ -171,6 +178,41 @@ public class MainActivity extends AppCompatActivity {
             }
             return true;
         });
+
+        requestNotificationPermission();
+        UpdateChecker.checkInBackground(this, prefs, false, this::offerUpdate);
+    }
+
+    /**
+     * Android 13 and later will not show the update notification without this. Asked for once; a
+     * refusal is final as far as this app is concerned, and the in-app snackbar still works.
+     */
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || !prefs.getBoolean(Prefs.CHECK_UPDATES, true)) {
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+        }
+    }
+
+    private void offerUpdate(UpdateChecker.Update update) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        Snackbar.make(fab, getString(R.string.update_available_snackbar, update.versionName),
+                        Snackbar.LENGTH_LONG)
+                .setAnchorView(fab)
+                .setAction(R.string.update_action, v -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(update.url)));
+                    } catch (ActivityNotFoundException e) {
+                        show(getString(R.string.no_browser));
+                    }
+                })
+                .show();
     }
 
     // ------------------------------------------------------------------ profiles

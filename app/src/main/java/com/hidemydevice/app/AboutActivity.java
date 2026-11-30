@@ -17,6 +17,10 @@ public class AboutActivity extends AppCompatActivity {
     static final String LINKEDIN_URL = "https://www.linkedin.com/in/kamaran/";
     static final String GITHUB_URL = "https://github.com/imkamaran/";
     static final String SOURCE_URL = "https://github.com/imkamaran/HideMyDevice";
+    static final String APPGUARD_URL = "https://github.com/imkamaran/AppGuard";
+    static final String ADB_CONTROLLER_URL = "https://github.com/imkamaran/AdbController";
+    static final String AVD_KERNELSU_URL =
+            "https://github.com/imkamaran/avd-kernelsu-x86_64-MultiSU";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -33,6 +37,11 @@ public class AboutActivity extends AppCompatActivity {
         findViewById(R.id.github).setOnClickListener(v -> open(GITHUB_URL));
         findViewById(R.id.source).setOnClickListener(v -> open(SOURCE_URL));
         findViewById(R.id.issues).setOnClickListener(v -> open(SOURCE_URL + "/issues"));
+
+        findViewById(R.id.app_appguard).setOnClickListener(v -> open(APPGUARD_URL));
+        findViewById(R.id.app_adb_controller).setOnClickListener(v -> open(ADB_CONTROLLER_URL));
+        findViewById(R.id.app_avd_kernelsu).setOnClickListener(v -> open(AVD_KERNELSU_URL));
+        findViewById(R.id.all_projects).setOnClickListener(v -> open(GITHUB_URL + "?tab=repositories"));
     }
 
     private String versionName() {

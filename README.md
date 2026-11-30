@@ -33,10 +33,15 @@ You decide which apps are affected: only the apps you tick in LSPosed see spoofe
 - **New identity on every app start** (optional): each launch of a target app gets fresh random
   identifiers. Configuration (hide lists, keyboard id, proxy) is never re-rolled.
 - **Coherent identities**: the SIM operator decides the timezone, region and GPS position too, so a
-  randomised device does not claim a German carrier while sitting in Tokyo.
+  randomised device does not claim a German carrier while sitting in Tokyo. The device model brings
+  its real codename, board, SoC and build fingerprint with it, so nothing contradicts the model.
+- **Hidden apps stay hidden** from direct lookups, not just from package listings: a hidden package
+  reports itself as not installed to `getPackageInfo` and friends, which is what detection actually
+  asks. The module conceals its own package the same way.
 - **Privacy switches**: hide an active VPN, hide developer options and ADB, report Google Play as the
   installer, block private LAN scans, hide nearby Wi-Fi scan results, add realistic sensor noise.
 - **Per-profile proxy**: route app traffic through an HTTP or SOCKS proxy, leaving loopback and LAN direct.
+- **Update notifications** (optional): tells you when a newer release is published.
 - **Master switch** to turn spoofing off without losing your values.
 - **Export / import** your values as a JSON file.
 - **Long-press a value to copy it.**
@@ -53,6 +58,10 @@ You decide which apps are affected: only the apps you tick in LSPosed see spoofe
 | | Advertising ID | `AdvertisingIdClient.Info.getId` (Google Play services library) |
 | | MediaDrm ID | `MediaDrm.getPropertyByteArray("deviceUniqueId")` |
 | Device model | Brand, manufacturer, model | `Build.BRAND`, `Build.MANUFACTURER`, `Build.MODEL` |
+| | Codename, product, board, hardware | `Build.DEVICE`, `PRODUCT`, `BOARD`, `HARDWARE`, and the matching `ro.product.*` / `ro.board.platform` / `ro.hardware` properties |
+| | Bootloader, build id, incremental | `Build.BOOTLOADER`, `Build.ID`, `Build.VERSION.INCREMENTAL` and their `ro.*` properties |
+| | Security patch | `Build.VERSION.SECURITY_PATCH`, `ro.build.version.security_patch` |
+| | Build fingerprint | `Build.FINGERPRINT` and every `ro.*.build.fingerprint` |
 | Wi-Fi & Bluetooth | MAC address | `WifiInfo.getMacAddress`, `NetworkInterface.getHardwareAddress` (`wlan0`) |
 | | BSSID | `WifiInfo.getBSSID` |
 | | SSID | `WifiInfo.getSSID` |
@@ -68,7 +77,7 @@ You decide which apps are affected: only the apps you tick in LSPosed see spoofe
 | | Latitude, longitude | `Location.getLatitude`, `getLongitude`, `LocationManager.getLastKnownLocation` |
 | Keyboard & IME | Default keyboard | `Settings.Secure` `default_input_method` |
 | | Hidden keyboards | `InputMethodManager.getInputMethodList`, `getEnabledInputMethodList` |
-| System privacy | Hidden apps | `PackageManager.getInstalledPackages`, `getInstalledApplications` |
+| System privacy | Hidden apps | `PackageManager.getInstalledPackages`, `getInstalledApplications`, `getPackageInfo`, `getApplicationInfo`, `getPackageUid`, `getPackageGids`, `getLaunchIntentForPackage`, `queryIntent*`, `resolve*`, `getPackagesForUid` |
 | Proxy & accounts | Virtual Gmail accounts | `AccountManager.getAccounts`, `getAccountsByType` |
 | | Proxy host, port, type | `ProxySelector.getDefault` |
 
@@ -172,16 +181,20 @@ app/src/main/java/com/hidemydevice/app/
 3. For every identifier that has a value, `Hook` replaces the matching framework methods so they return that value. Identifiers without a value get no hook at all.
 4. The app detects that it's active by asking LSPosed for a world-readable preference file (and by a self-hook on `MainActivity.isModuleActive`).
 
+## Network access
+
+The app asks GitHub once a day whether a newer release exists, and that is the only network request
+the project makes. It sends no query, no body and no identifying header, and the hooks themselves
+never touch the network. Turn off **Check for new versions** and nothing is sent at all.
+
 ## Known limitations
 
 These are good places to start contributing:
 
-- **Hiding an app only filters lists.** `getInstalledPackages` and `getInstalledApplications` are
-  filtered, but a direct `getPackageInfo("com.example")` still answers truthfully, and most detectors
-  ask by name rather than enumerating.
-- **Device profile isn't fully consistent.** Brand, manufacturer and model are spoofed, but
-  `Build.FINGERPRINT`, `DEVICE`, `PRODUCT` and the `ro.product.*` properties are not, which
-  contradicts them. The IMEI's TAC (model prefix) is random rather than matching the chosen model.
+- **The IMEI's TAC** (the model prefix) is random rather than matching the chosen device.
+- **The OS version is not spoofed.** `Build.VERSION.RELEASE` and `SDK_INT` stay real, and the build
+  fingerprint is composed around them, so a spoofed build id can still imply a different release
+  than the one actually running.
 - **Region is only spoofed for `Locale.getDefault`.** An app reading
   `getResources().getConfiguration().getLocales()` still sees the real country.
 - **Every scoped app sees the same identity**, so apps can still correlate with each other.
@@ -201,8 +214,7 @@ These are good places to start contributing:
 
 Ideas we'd love help with:
 
-- [ ] **Hide apps from direct lookups** (`getPackageInfo`, `getApplicationInfo`, `queryIntentActivities`)
-- [ ] **Consistent device profiles** (fingerprint, device, product, `ro.product.*` and IMEI TAC matching the model)
+- [ ] **IMEI TAC matching the chosen model** (the rest of the device profile is now consistent)
 - [ ] **Stable per-app randomisation** (seeded per app, consistent across processes)
 - [ ] **Spoof region for `Configuration.getLocales()`**, not just `Locale.getDefault`
 - [ ] **Pin a value** so "Random all" leaves it alone
