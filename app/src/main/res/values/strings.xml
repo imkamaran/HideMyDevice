@@ -69,4 +69,23 @@
     <string name="spoof_wifi_scans">Hide nearby Wi-Fi scan results</string>
     <string name="realistic_sensors">Add realistic sensor noise</string>
     <string name="proxy_enabled">Send app traffic through the proxy below</string>
+
+    <!-- Other apps by the developer -->
+    <string name="about_other_apps">More from the developer</string>
+    <string name="app_appguard_name">AppGuard</string>
+    <string name="app_appguard_description">Per-app privacy controls for rooted Android: hide or fake location, Wi-Fi, SIM, device IDs, contacts, clipboard and sensors.</string>
+    <string name="app_adb_controller_name">ADB Controller</string>
+    <string name="app_adb_controller_description">Control and manage Android devices from your phone over Wi-Fi or USB OTG: apps, files, quick settings, diagnostics and root tools.</string>
+    <string name="app_avd_kernelsu_name">AVD KernelSU MultiSU</string>
+    <string name="app_avd_kernelsu_description">KernelSU, KernelSU-Next and FinaSU images for Android Studio emulators (x86_64).</string>
+    <string name="all_projects">All projects on GitHub</string>
+
+    <!-- Update check -->
+    <string name="check_updates">Check for new versions</string>
+    <string name="update_channel">Updates</string>
+    <string name="update_channel_description">Tells you when a newer version of Hide My Device is available.</string>
+    <string name="update_available_title">Hide My Device %1$s is available</string>
+    <string name="update_available_text">Tap to open the release page.</string>
+    <string name="update_available_snackbar">Version %1$s is available</string>
+    <string name="update_action">View</string>
 </resources>
