@@ -15,6 +15,11 @@
         android:title="@string/import_values"
         app:showAsAction="never" />
     <item
+        android:id="@+id/theme"
+        android:icon="@drawable/ic_dark_mode"
+        android:title="@string/theme"
+        app:showAsAction="ifRoom" />
+    <item
         android:id="@+id/about"
         android:icon="@drawable/ic_info"
         android:title="@string/about"

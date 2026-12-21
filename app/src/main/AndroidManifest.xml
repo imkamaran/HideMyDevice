@@ -37,7 +37,7 @@
             android:value="@string/xposed_description" />
         <meta-data
             android:name="xposedminversion"
-            android:value="82" />
+            android:value="102" />
         <!-- LSPosed: lets the hooked apps read this module's preferences -->
         <meta-data
             android:name="xposedsharedprefs"

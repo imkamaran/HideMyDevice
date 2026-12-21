@@ -61,6 +61,12 @@
     <string name="profile_name">Profile name</string>
     <string name="new_profile">New profile</string>
 
+    <!-- Theme Strings -->
+    <string name="theme">App theme</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light theme</string>
+    <string name="theme_dark">Dark theme</string>
+
     <!-- Feature switches -->
     <string name="hide_vpn">Hide active VPN connection</string>
     <string name="hide_dev_mode">Hide developer options and ADB state</string>

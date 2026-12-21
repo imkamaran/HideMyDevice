@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -22,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.card.MaterialCardView;
@@ -110,16 +112,19 @@ public class MainActivity extends AppCompatActivity {
     @Override
     @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
-        DynamicColors.applyToActivityIfAvailable(this);
-        super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
         try {
             prefs = getSharedPreferences(Prefs.NAME, MODE_WORLD_READABLE);
             worldReadable = true;
         } catch (SecurityException e) {
             prefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE);
         }
+
+        int nightMode = prefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        AppCompatDelegate.setDefaultNightMode(nightMode);
+
+        DynamicColors.applyToActivityIfAvailable(this);
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
         profileManager = new ProfileManager(prefs);
 
         statusCard = findViewById(R.id.status_card);
@@ -163,10 +168,15 @@ public class MainActivity extends AppCompatActivity {
         refresh();
 
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        MenuItem themeItem = toolbar.getMenu().findItem(R.id.theme);
+        updateThemeIcon(themeItem);
+
         toolbar.setOnMenuItemClickListener(menuItem -> {
             int id = menuItem.getItemId();
             if (id == R.id.clear_all) {
                 confirmClear();
+            } else if (id == R.id.theme) {
+                showThemeDialog(themeItem);
             } else if (id == R.id.export_values) {
                 exportLauncher.launch(BACKUP_FILE_NAME);
             } else if (id == R.id.import_values) {
@@ -181,6 +191,21 @@ public class MainActivity extends AppCompatActivity {
 
         requestNotificationPermission();
         UpdateChecker.checkInBackground(this, prefs, false, this::offerUpdate);
+    }
+
+    private void updateThemeIcon(MenuItem item) {
+        if (item == null) return;
+        int current = prefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        boolean isDark;
+        if (current == AppCompatDelegate.MODE_NIGHT_YES) {
+            isDark = true;
+        } else if (current == AppCompatDelegate.MODE_NIGHT_NO) {
+            isDark = false;
+        } else {
+            int nightModeFlags = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            isDark = (nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        }
+        item.setIcon(isDark ? R.drawable.ic_dark_mode : R.drawable.ic_light_mode);
     }
 
     /**
@@ -212,6 +237,41 @@ public class MainActivity extends AppCompatActivity {
                         show(getString(R.string.no_browser));
                     }
                 })
+                .show();
+    }
+
+    private void showThemeDialog(MenuItem themeItem) {
+        int current = prefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        int selectedIndex = 0;
+        if (current == AppCompatDelegate.MODE_NIGHT_NO) {
+            selectedIndex = 1;
+        } else if (current == AppCompatDelegate.MODE_NIGHT_YES) {
+            selectedIndex = 2;
+        }
+
+        String[] items = {
+                getString(R.string.theme_system),
+                getString(R.string.theme_light),
+                getString(R.string.theme_dark)
+        };
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.theme)
+                .setSingleChoiceItems(items, selectedIndex, (dialog, which) -> {
+                    int mode;
+                    if (which == 1) {
+                        mode = AppCompatDelegate.MODE_NIGHT_NO;
+                    } else if (which == 2) {
+                        mode = AppCompatDelegate.MODE_NIGHT_YES;
+                    } else {
+                        mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+                    }
+                    prefs.edit().putInt(Prefs.DARK_THEME_MODE, mode).commit();
+                    AppCompatDelegate.setDefaultNightMode(mode);
+                    updateThemeIcon(themeItem);
+                    dialog.dismiss();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 

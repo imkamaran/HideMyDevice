@@ -21,6 +21,9 @@ final class Prefs {
     /** long: when the last update check ran, so opening the app does not mean a request. */
     static final String LAST_UPDATE_CHECK = "last_update_check";
 
+    // App Settings
+    static final String DARK_THEME_MODE = "dark_theme_mode";
+
     // Profiles
     static final String ACTIVE_PROFILE_ID = "active_profile_id";
     static final String PROFILES_DATA = "profiles_data";
