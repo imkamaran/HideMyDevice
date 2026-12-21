@@ -10,9 +10,9 @@
 ![LSPosed](https://img.shields.io/badge/Xposed-LSPosed-8A2BE2)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-<img src="docs/screenshots/main.png" width="260" alt="Main screen" />
-<img src="docs/screenshots/sim.png" width="260" alt="SIM section" />
-<img src="docs/screenshots/about.png" width="260" alt="About screen" />
+<img src="https://raw.githubusercontent.com/imkamaran/HideMyDevice/refs/heads/main/docs/screenshots/main.png" width="260" alt="Main screen" />
+<img src="https://raw.githubusercontent.com/imkamaran/HideMyDevice/refs/heads/main/docs/screenshots/sim.png" width="260" alt="SIM section" />
+<img src="https://raw.githubusercontent.com/imkamaran/HideMyDevice/refs/heads/main/docs/screenshots/about.png" width="260" alt="About screen" />
 
 </div>
 
