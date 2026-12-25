@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hide My Device</string>
+    <string name="xposed_description">为你选择的应用伪装设备标识（IMEI、MAC、Android ID、SIM、MediaDrm…）。</string>
+    <string name="status_active">模块已激活。在 Xposed 管理器中选择要伪装的应用，然后重启它们。</string>
+    <string name="status_inactive">模块未激活。在 LSPosed 中启用它，选择要伪装的应用，然后重新打开本应用。</string>
+    <string name="not_set">未设置 – 使用真实值</string>
+    <string name="random_all">全部随机</string>
+    <string name="random">随机</string>
+    <string name="edit">编辑</string>
+    <string name="save">保存</string>
+    <string name="saved">已保存。重启目标应用后生效。</string>
+    <string name="value_hint">值（留空 = 不伪装）</string>
+    <string name="invalid_value">期望格式：%1$s</string>
+    <string name="enable_spoofing">启用伪装</string>
+    <string name="random_each_launch">每次应用启动时生成新的随机值</string>
+    <string name="copied">%1$s 已复制</string>
+    <string name="export_values">导出到文件</string>
+    <string name="import_values">从文件导入</string>
+    <string name="exported">已导出。</string>
+    <string name="export_failed">导出失败：%1$s</string>
+    <string name="imported">已导入 %1$d 个值，跳过 %2$d 个无效值。重启目标应用后生效。</string>
+    <string name="import_failed">导入失败：%1$s</string>
+    <string name="clear_all">全部清除</string>
+    <string name="clear_all_message">移除所有伪装值？应用将重新看到真实标识。</string>
+
+    <string name="about">关于</string>
+    <string name="back">返回</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_description">一个开源 Xposed 模块，伪装设备标识，让追踪用户的第三方应用看不到你的真实标识。</string>
+    <string name="about_developer">开发者</string>
+    <string name="developer_name">Kamaran Raheem</string>
+    <string name="linkedin">LinkedIn</string>
+    <string name="github">GitHub</string>
+    <string name="about_open_source">开源</string>
+    <string name="about_contribute">Hide My Device 免费且开源。欢迎提交 Bug 报告、想法和拉取请求。Fork 它，一起把它做得更好。</string>
+    <string name="source_code">源代码</string>
+    <string name="report_issue">报告问题</string>
+    <string name="about_license">基于 MIT 许可证发布。</string>
+    <string name="no_browser">未找到可打开链接的浏览器。</string>
+
+    <string name="cat_device">设备标识</string>
+    <string name="cat_model">设备型号</string>
+    <string name="cat_network">Wi-Fi 与蓝牙</string>
+    <string name="cat_sim">SIM 与移动网络</string>
+    <string name="cat_location_geo">时区、地区与 GPS</string>
+    <string name="cat_keyboard_app">键盘与输入法</string>
+    <string name="cat_system_privacy">系统隐私与隐藏</string>
+    <string name="cat_proxies_accounts">代理与虚拟账号</string>
+
+    <string name="profile">配置文件</string>
+    <string name="profile_actions">配置文件选项</string>
+    <string name="switch_profile">切换</string>
+    <string name="select_profile">选择配置文件</string>
+    <string name="create_profile">新建配置文件</string>
+    <string name="rename_profile">重命名配置文件</string>
+    <string name="delete_profile">删除配置文件</string>
+    <string name="delete_profile_message">删除“%1$s”？其保存的值将丢失，第一个配置文件将变为当前配置。</string>
+    <string name="delete_profile_last">最后一个配置文件无法删除。</string>
+    <string name="profile_name">配置文件名称</string>
+    <string name="new_profile">新建配置文件</string>
+
+    <string name="theme">应用主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色主题</string>
+    <string name="theme_dark">深色主题</string>
+
+    <string name="hide_vpn">隐藏正在使用的 VPN 连接</string>
+    <string name="hide_dev_mode">隐藏开发者选项和 ADB 状态</string>
+    <string name="spoof_play_store">将 Google Play 报告为安装来源</string>
+    <string name="spoof_lan_scan">阻止局域网扫描</string>
+    <string name="spoof_wifi_scans">隐藏附近 Wi-Fi 扫描结果</string>
+    <string name="realistic_sensors">添加逼真的传感器噪声</string>
+    <string name="proxy_enabled">将应用流量通过下方代理发送</string>
+
+    <string name="about_other_apps">开发者的其他应用</string>
+    <string name="app_appguard_name">AppGuard</string>
+    <string name="app_appguard_description">面向已 Root 安卓的按应用隐私控制：隐藏或伪装位置、Wi-Fi、SIM、设备标识、联系人、剪贴板和传感器。</string>
+    <string name="app_adb_controller_name">ADB Controller</string>
+    <string name="app_adb_controller_description">通过 Wi-Fi 或 USB OTG 用手机控制和管理安卓设备：应用、文件、快捷设置、诊断和 Root 工具。</string>
+    <string name="app_avd_kernelsu_name">AVD KernelSU MultiSU</string>
+    <string name="app_avd_kernelsu_description">面向 Android Studio 模拟器（x86_64）的 KernelSU、KernelSU-Next 和 FinaSU 镜像。</string>
+    <string name="all_projects">GitHub 上的全部项目</string>
+
+    <string name="check_updates">检查新版本</string>
+    <string name="update_channel">更新</string>
+    <string name="update_channel_description">有新版本时通知你。</string>
+    <string name="update_available_title">Hide My Device %1$s 已发布</string>
+    <string name="update_available_text">点按打开发布页面。</string>
+    <string name="update_available_snackbar">版本 %1$s 已发布</string>
+    <string name="update_action">查看</string>
+</resources>
