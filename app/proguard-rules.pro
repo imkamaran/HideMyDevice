@@ -1,10 +1,6 @@
-# Entry point named in assets/xposed_init, instantiated by the Xposed framework
--keep class com.hidemydevice.app.Hook { *; }
-
-# Hooked by name from Hook to report that the module is loaded
--keepclassmembers class com.hidemydevice.app.MainActivity {
-    public static boolean isModuleActive();
+# libxposed API 101/102 module entry point
+-dontwarn io.github.libxposed.annotation.**
+-adaptresourcefilecontents META-INF/xposed/java_init.list
+-keep,allowoptimization,allowobfuscation public class * extends io.github.libxposed.api.XposedModule {
+    public <init>();
 }
-
-# Provided by the framework at runtime (compileOnly)
--dontwarn de.robv.android.xposed.**

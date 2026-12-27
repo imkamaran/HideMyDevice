@@ -3,6 +3,7 @@ package com.hidemydevice.app;
 import android.content.SharedPreferences;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,18 +31,32 @@ final class ProfileManager {
     void reload() {
         repairNonStringKeys();
         profiles.clear();
+        String raw = prefs.getString(Prefs.PROFILES_DATA, "[]");
+        boolean parseFailed = false;
         try {
-            JSONArray array = new JSONArray(prefs.getString(Prefs.PROFILES_DATA, "[]"));
+            JSONArray array = new JSONArray(raw);
             for (int i = 0; i < array.length(); i++) {
-                profiles.add(Profile.fromJson(array.getJSONObject(i)));
+                JSONObject obj = array.optJSONObject(i);
+                if (obj == null) {
+                    parseFailed = true;
+                    continue;
+                }
+                try {
+                    profiles.add(Profile.fromJson(obj));
+                } catch (Exception e) {
+                    parseFailed = true;
+                }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            parseFailed = true;
         }
         if (profiles.isEmpty()) {
             // First run, or an upgrade from a build without profiles: adopt the values already
             // stored in the flat keys, so switching away and back does not wipe them.
             profiles.add(Profile.of(DEFAULT_ID, "Default profile", prefs));
-            saveProfiles();
+            if (!parseFailed) {
+                saveProfiles();
+            }
         }
         active = byId(prefs.getString(Prefs.ACTIVE_PROFILE_ID, DEFAULT_ID));
         if (active == null) {
@@ -90,14 +105,22 @@ final class ProfileManager {
         return null;
     }
 
-    void saveProfiles() {
+    private String serializeProfiles() {
         try {
             JSONArray array = new JSONArray();
             for (Profile profile : profiles) {
                 array.put(profile.toJson());
             }
-            prefs.edit().putString(Prefs.PROFILES_DATA, array.toString()).commit();
-        } catch (Exception ignored) {
+            return array.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    void saveProfiles() {
+        String serialized = serializeProfiles();
+        if (serialized != null) {
+            prefs.edit().putString(Prefs.PROFILES_DATA, serialized).commit();
         }
     }
 
@@ -113,9 +136,17 @@ final class ProfileManager {
         if (profiles.size() < 2 || !profiles.remove(profile)) {
             return false;
         }
-        saveProfiles();
         if (profile.equals(active)) {
-            setActiveProfile(profiles.get(0));
+            active = profiles.get(0);
+            SharedPreferences.Editor editor = prefs.edit();
+            String serialized = serializeProfiles();
+            if (serialized != null) {
+                editor.putString(Prefs.PROFILES_DATA, serialized);
+            }
+            mirrorActiveProfile(editor, active);
+            editor.commit();
+        } else {
+            saveProfiles();
         }
         return true;
     }
@@ -126,16 +157,37 @@ final class ProfileManager {
         }
         active = profile;
         SharedPreferences.Editor editor = prefs.edit();
+        mirrorActiveProfile(editor, profile);
+        editor.commit();
+    }
+
+    private static void mirrorActiveProfile(SharedPreferences.Editor editor, Profile profile) {
         editor.putString(Prefs.ACTIVE_PROFILE_ID, profile.getId());
         for (Field field : Field.values()) {
             editor.putString(field.key, profile.getValue(field.key));
         }
-        editor.commit();
     }
 
     /**
-     * Records {@code values} in the active profile. The caller is expected to write the same values
-     * to the flat keys in one editor of its own, so this only touches the profile store.
+     * Records {@code values} in the active profile and stages the updated {@link Prefs#PROFILES_DATA}
+     * JSON into {@code editor}, so the caller can commit both flat keys and profiles atomically in
+     * one write.
+     */
+    void putActiveProfileIntoEditor(SharedPreferences.Editor editor, Map<Field, String> values) {
+        if (active == null) {
+            return;
+        }
+        for (Map.Entry<Field, String> entry : values.entrySet()) {
+            active.setValue(entry.getKey().key, entry.getValue());
+        }
+        String serialized = serializeProfiles();
+        if (serialized != null) {
+            editor.putString(Prefs.PROFILES_DATA, serialized);
+        }
+    }
+
+    /**
+     * Records {@code values} in the active profile and commits the profile store immediately.
      */
     void updateActiveProfile(Map<Field, String> values) {
         if (active == null) {

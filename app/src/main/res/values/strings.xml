@@ -94,4 +94,11 @@
     <string name="update_available_text">Tap to open the release page.</string>
     <string name="update_available_snackbar">Version %1$s is available</string>
     <string name="update_action">View</string>
+
+    <!-- App picker -->
+    <string name="search_apps">Search by name or package</string>
+    <string name="show_system_apps">Show system apps</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="type_manually">Type manually</string>
+    <string name="no_apps_found">No matching apps found</string>
 </resources>

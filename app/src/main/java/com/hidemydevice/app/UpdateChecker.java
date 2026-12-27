@@ -43,6 +43,7 @@ final class UpdateChecker {
     private static final int NOTIFICATION_ID = 1;
     private static final long INTERVAL_MS = TimeUnit.DAYS.toMillis(1);
     private static final int TIMEOUT_MS = 10_000;
+    private static final int MAX_RESPONSE_BYTES = 256 * 1024;
 
     /** A release newer than the installed build. */
     static final class Update {
@@ -70,16 +71,16 @@ final class UpdateChecker {
      *
      * @param force ignore the once-a-day limit, for a check the user asked for themselves
      */
-    static void checkInBackground(Context context, SharedPreferences prefs, boolean force,
+    static void checkInBackground(Context context, SharedPreferences uiPrefs, boolean force,
             Callback callback) {
-        if (!force && !isDue(prefs)) {
+        if (!force && !isDue(uiPrefs)) {
             return;
         }
         Context app = context.getApplicationContext();
         new Thread(() -> {
             try {
                 Update update = fetch(app);
-                prefs.edit().putLong(Prefs.LAST_UPDATE_CHECK, System.currentTimeMillis()).apply();
+                uiPrefs.edit().putLong(Prefs.LAST_UPDATE_CHECK, System.currentTimeMillis()).apply();
                 if (update == null) {
                     return;
                 }
@@ -93,11 +94,11 @@ final class UpdateChecker {
         }, "update-check").start();
     }
 
-    private static boolean isDue(SharedPreferences prefs) {
-        if (!prefs.getBoolean(Prefs.CHECK_UPDATES, true)) {
+    private static boolean isDue(SharedPreferences uiPrefs) {
+        if (!uiPrefs.getBoolean(Prefs.CHECK_UPDATES, true)) {
             return false;
         }
-        long last = prefs.getLong(Prefs.LAST_UPDATE_CHECK, 0L);
+        long last = uiPrefs.getLong(Prefs.LAST_UPDATE_CHECK, 0L);
         return System.currentTimeMillis() - last >= INTERVAL_MS;
     }
 
@@ -117,7 +118,12 @@ final class UpdateChecker {
             try (InputStream in = connection.getInputStream()) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 byte[] buffer = new byte[4096];
+                int total = 0;
                 for (int n; (n = in.read(buffer)) > 0; ) {
+                    total += n;
+                    if (total > MAX_RESPONSE_BYTES) {
+                        return null;
+                    }
                     bytes.write(buffer, 0, n);
                 }
                 body = bytes.toString(StandardCharsets.UTF_8.name());
@@ -131,16 +137,43 @@ final class UpdateChecker {
             return null;
         }
         String tag = json.optString("tag_name", "");
-        long latest = versionCodeOf(tag);
-        if (latest <= installedVersionCode(context)) {
+        long installedCode = installedVersionCode(context);
+        String installedName = installedVersionName(context);
+        if (!isNewer(tag, installedCode, installedName)) {
             return null;
         }
-        String url = json.optString("html_url", AboutActivity.SOURCE_URL + "/releases/latest");
-        return new Update(latest, versionNameOf(tag, json.optString("name", "")), url);
+        String rawUrl = json.optString("html_url", "");
+        String url = isHttpsUrl(rawUrl) ? rawUrl : AboutActivity.SOURCE_URL + "/releases/latest";
+        return new Update(versionCodeOf(tag), versionNameOf(tag, json.optString("name", "")), url);
     }
 
-    /** Releases are tagged {@code <versionCode>-<versionName>}, e.g. {@code 2-1.1.0}. */
-    private static long versionCodeOf(String tag) {
+    static boolean isHttpsUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        return url.startsWith("https://");
+    }
+
+    /**
+     * Supports both {@code <versionCode>-<versionName>} tags (used by Xposed Modules Repo, e.g.
+     * {@code 4-1.3.0}) and semver tags (used by GitHub Releases CI, e.g. {@code v1.3.0}).
+     */
+    static boolean isNewer(String tag, long installedVersionCode, String installedVersionName) {
+        if (tag == null || tag.isEmpty()) {
+            return false;
+        }
+        long code = versionCodeOf(tag);
+        if (code > 0) {
+            return code > installedVersionCode;
+        }
+        return compareSemver(versionNameOf(tag, tag), installedVersionName) > 0;
+    }
+
+    /** Releases may be tagged {@code <versionCode>-<versionName>}, e.g. {@code 4-1.3.0}. */
+    static long versionCodeOf(String tag) {
+        if (tag == null) {
+            return -1L;
+        }
         int dash = tag.indexOf('-');
         if (dash <= 0) {
             return -1L;
@@ -152,12 +185,67 @@ final class UpdateChecker {
         }
     }
 
-    private static String versionNameOf(String tag, String fallback) {
+    static String versionNameOf(String tag, String fallback) {
+        if (tag == null) {
+            return fallback != null ? fallback : "";
+        }
         int dash = tag.indexOf('-');
-        if (dash >= 0 && dash + 1 < tag.length()) {
+        if (dash >= 0 && dash + 1 < tag.length() && versionCodeOf(tag) > 0) {
             return tag.substring(dash + 1);
         }
-        return fallback.isEmpty() ? tag : fallback;
+        if (tag.startsWith("v") && tag.length() > 1 && Character.isDigit(tag.charAt(1))) {
+            return tag.substring(1);
+        }
+        return (fallback == null || fallback.isEmpty()) ? tag : fallback;
+    }
+
+    /**
+     * Compares numeric dot-separated version strings (ignoring leading {@code v} and any trailing
+     * suffix after {@code -}). Returns &gt; 0 if {@code candidate} is newer, 0 if equal/unparseable,
+     * &lt; 0 if older.
+     */
+    static int compareSemver(String candidate, String current) {
+        int[] a = parseVersionParts(candidate);
+        int[] b = parseVersionParts(current);
+        if (a == null || b == null) {
+            return 0;
+        }
+        int max = Math.max(a.length, b.length);
+        for (int i = 0; i < max; i++) {
+            int va = i < a.length ? a[i] : 0;
+            int vb = i < b.length ? b[i] : 0;
+            if (va != vb) {
+                return Integer.compare(va, vb);
+            }
+        }
+        return 0;
+    }
+
+    private static int[] parseVersionParts(String version) {
+        if (version == null) {
+            return null;
+        }
+        String s = version.trim();
+        if (s.startsWith("v") || s.startsWith("V")) {
+            s = s.substring(1);
+        }
+        int dash = s.indexOf('-');
+        if (dash >= 0) {
+            s = s.substring(0, dash);
+        }
+        if (s.isEmpty()) {
+            return null;
+        }
+        String[] tokens = s.split("\\.");
+        int[] parts = new int[tokens.length];
+        for (int i = 0; i < tokens.length; i++) {
+            try {
+                parts[i] = Integer.parseInt(tokens[i]);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return parts;
     }
 
     static long installedVersionCode(Context context) {
@@ -169,6 +257,16 @@ final class UpdateChecker {
                     : legacyVersionCode(info);
         } catch (PackageManager.NameNotFoundException e) {
             return Long.MAX_VALUE;
+        }
+    }
+
+    static String installedVersionName(Context context) {
+        try {
+            PackageInfo info =
+                    context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return info.versionName != null ? info.versionName : "";
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
         }
     }
 

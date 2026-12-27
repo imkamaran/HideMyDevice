@@ -7,6 +7,8 @@ final class Prefs {
     /** The application id (not the Java package); must match applicationId in app/build.gradle. */
     static final String PACKAGE = "io.github.imkamaran.hidemydevice";
     static final String NAME = "ids";
+    /** Private preference file for app-only settings (theme, update checks) never read by hooks. */
+    static final String UI_NAME = "ui";
 
     /** boolean, default true: master switch for all spoofing. */
     static final String ENABLED = "enabled";

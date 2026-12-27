@@ -26,7 +26,7 @@ You decide which apps are affected: only the apps you tick in LSPosed see spoofe
 
 ## Features
 
-- **Spoof 29 identifiers** across eight groups: device, device model, Wi-Fi & Bluetooth, SIM & mobile, timezone/region/GPS, keyboard, system privacy, and proxy & accounts.
+- **Spoof 38 fields (31 identifiers + 7 config)** across eight groups: device, device model, Wi-Fi & Bluetooth, SIM & mobile, timezone/region/GPS, keyboard, system privacy, and proxy & accounts.
 - **Edit or randomise** each value individually, or **randomise everything with one tap**.
 - **Realistic random values**: IMEI and ICCID carry valid Luhn check digits; MAC addresses are valid unicast addresses; SIM values (operator code, name, country, IMSI prefix, phone country code) always belong to the same real operator; brand, manufacturer and model always match a real phone.
 - **Named profiles**: keep several identities and switch between them; create, rename and delete.
@@ -73,7 +73,7 @@ You decide which apps are affected: only the apps you tick in LSPosed see spoofe
 | | Operator name | `getSimOperatorName`, `getNetworkOperatorName`, carrier-ID names, `SubscriptionInfo.getCarrierName` |
 | | SIM country | `getSimCountryIso`, `getNetworkCountryIso`, `SubscriptionInfo.getCountryIso` |
 | Timezone, region & GPS | Timezone | `TimeZone.getDefault` |
-| | Region / country | `Locale.getDefault` (country only; the device language is kept) |
+| | Region / country | `Locale.getDefault`, `Configuration.getLocales` (country only; the device language is kept) |
 | | Latitude, longitude | `Location.getLatitude`, `getLongitude`, `LocationManager.getLastKnownLocation` |
 | Keyboard & IME | Default keyboard | `Settings.Secure` `default_input_method` |
 | | Hidden keyboards | `InputMethodManager.getInputMethodList`, `getEnabledInputMethodList` |
@@ -87,9 +87,7 @@ Leave a field empty and the app sees the real value.
 
 - Android **8.1 (API 27)** or newer
 - A **rooted** device (Magisk, KernelSU, APatch, …)
-- **LSPosed** (or a compatible fork) installed and active
-
-Classic Xposed and EdXposed get a best-effort fallback for sharing settings, but only LSPosed is tested.
+- **LSPosed v2.x** or **Vector** (supporting `libxposed` API 101/102) installed and active
 
 ## Installation
 
@@ -118,7 +116,7 @@ Changes apply the next time a target app starts.
 
 ## Building from source
 
-Requirements: **JDK 17+** (21 recommended) and the **Android SDK** with platform 36.
+Requirements: **JDK 17+** (21 recommended) and the **Android SDK** with platform 37.
 
 ```bash
 git clone https://github.com/imkamaran/HideMyDevice.git
@@ -167,19 +165,23 @@ Without these secrets CI still builds, but each run uses a throwaway debug key, 
 
 ```
 app/src/main/java/com/hidemydevice/app/
-├── Hook.java          Xposed entry point (listed in assets/xposed_init); runs inside each target app
-├── Field.java         The spoofable identifiers: preference key, label, validation, UI group
-├── Category.java      UI sections
-├── Randomizer.java    Realistic random values (Luhn digits, consistent operator/device data)
-├── Prefs.java         Shared preference file name and keys
-├── MainActivity.java  Main screen: edit, randomise, switches, export/import
-└── AboutActivity.java About screen
+├── App.java             Application entry point; binds libxposed XposedService
+├── Hook.java            libxposed XposedModule entry point (META-INF/xposed/java_init.list)
+├── Field.java           The spoofable identifiers & config fields: key, label, validation, UI group
+├── Category.java        UI sections
+├── Randomizer.java      Realistic random values (Luhn digits, consistent operator/device data)
+├── Prefs.java           Shared preference file names and keys
+├── Profile.java         Named identity model serialized to JSON
+├── ProfileManager.java  Profile persistence and active-profile mirroring
+├── UpdateChecker.java   Daily GitHub releases check and notification
+├── MainActivity.java    Main screen: profiles, edit, randomise, switches, export/import
+└── AboutActivity.java   About screen
 ```
 
-1. The app saves your values with `MODE_WORLD_READABLE`. LSPosed allows this for modules (`xposedsharedprefs` in the manifest) and stores the file where target apps can read it.
-2. When a target app starts, LSPosed loads `Hook`. It reads the settings **once** through `XSharedPreferences`.
-3. For every identifier that has a value, `Hook` replaces the matching framework methods so they return that value. Identifiers without a value get no hook at all.
-4. The app detects that it's active by asking LSPosed for a world-readable preference file (and by a self-hook on `MainActivity.isModuleActive`).
+1. On startup, `App` binds to `XposedService` via `libxposed:service`. The app stores spoofing values in framework-managed **remote preferences** (`getRemotePreferences`), with no world-readable files.
+2. When a target app starts, the framework loads `Hook` (`XposedModule`) and calls `onPackageReady`. It reads the remote preferences once.
+3. For every identifier that has a value, `Hook` intercepts the matching framework methods so they return that value. Identifiers without a value get no hook at all.
+4. The app detects that it's active from the live `XposedService` binding.
 
 ## Network access
 
@@ -195,8 +197,6 @@ These are good places to start contributing:
 - **The OS version is not spoofed.** `Build.VERSION.RELEASE` and `SDK_INT` stay real, and the build
   fingerprint is composed around them, so a spoofed build id can still imply a different release
   than the one actually running.
-- **Region is only spoofed for `Locale.getDefault`.** An app reading
-  `getResources().getConfiguration().getLocales()` still sees the real country.
 - **Every scoped app sees the same identity**, so apps can still correlate with each other.
 - **"New values per launch" is per process.** Apps with several processes may see different values in
   each one, and an app that sees a new IMEI on every start can tell something is spoofing it.
@@ -216,12 +216,12 @@ Ideas we'd love help with:
 
 - [ ] **IMEI TAC matching the chosen model** (the rest of the device profile is now consistent)
 - [ ] **Stable per-app randomisation** (seeded per app, consistent across processes)
-- [ ] **Spoof region for `Configuration.getLocales()`**, not just `Locale.getDefault`
+- [x] **Spoof region for `Configuration.getLocales()`**, not just `Locale.getDefault`
 - [ ] **Pin a value** so "Random all" leaves it alone
 - [ ] Spoof Wi-Fi / Bluetooth **scan results** with plausible networks rather than hiding them
 - [ ] **WebView fingerprint** (user agent, canvas, navigator)
 - [ ] In-app **verification screen** showing what a scoped app actually sees
-- [ ] Unit tests for `Randomizer` and validation
+- [x] Unit tests for `Randomizer` and validation
 - [ ] Translations
 
 ## Contributing

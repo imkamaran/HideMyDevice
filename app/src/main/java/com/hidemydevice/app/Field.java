@@ -43,7 +43,7 @@ enum Field {
     MOBILE_NO(Category.SIM, "mobile_no", "Mobile Number", "6-15 digits, optional leading +", "\\+?\\d{6,15}", InputType.TYPE_CLASS_PHONE),
     SIM_OPERATOR(Category.SIM, "sim_operator", "SIM Operator (MCC+MNC)", "5-6 digits", "\\d{5,6}", InputType.TYPE_CLASS_NUMBER),
     SIM_OPERATOR_NAME(Category.SIM, "sim_operator_name", "SIM Operator Name", "Up to 32 characters", ".{1,32}", Field.TEXT),
-    SIM_COUNTRY(Category.SIM, "sim_country", "SIM Country", "2-letter ISO code, e.g. us", "[a-z]{2}", Field.TEXT),
+    SIM_COUNTRY(Category.SIM, "sim_country", "SIM Country", "2-letter ISO code, e.g. us", "[A-Za-z]{2}", Field.TEXT),
 
     TIMEZONE(Category.LOCATION_GEO, Prefs.SPOOF_TIMEZONE, "Timezone", "A zone id, e.g. America/New_York", "[A-Za-z0-9_+/-]{3,40}", Field.TEXT),
     REGION(Category.LOCATION_GEO, Prefs.SPOOF_REGION, "Region / Country", "2-letter ISO code, e.g. US", "[A-Za-z]{2}", Field.TEXT),
@@ -100,21 +100,43 @@ enum Field {
         this.pattern = Pattern.compile(regex);
     }
 
+    String normalize(String value) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        switch (this) {
+            case SIM_COUNTRY:
+                return trimmed.toLowerCase(java.util.Locale.ROOT);
+            case REGION:
+                return trimmed.toUpperCase(java.util.Locale.ROOT);
+            default:
+                return trimmed;
+        }
+    }
+
     boolean isValid(String value) {
-        if (!pattern.matcher(value).matches()) {
+        if (value == null) {
+            return false;
+        }
+        String normalized = normalize(value);
+        if (!pattern.matcher(normalized).matches()) {
             return false;
         }
         switch (this) {
             // A regex cannot tell "America/New_York" from "Atlantis/Nowhere", and an unknown zone
             // id silently resolves to GMT, so check it against the ones the platform knows.
             case TIMEZONE:
-                return Zones.IDS.contains(value);
+                return Zones.IDS.contains(normalized);
             case LATITUDE:
-                return inRange(value, 90);
+                return inRange(normalized, 90);
             case LONGITUDE:
-                return inRange(value, 180);
+                return inRange(normalized, 180);
             case PROXY_PORT:
-                int port = Integer.parseInt(value);
+                int port = Integer.parseInt(normalized);
                 return port >= 1 && port <= 65535;
             default:
                 return true;

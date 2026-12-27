@@ -39,7 +39,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -48,20 +47,17 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
+import io.github.libxposed.service.XposedService;
+
 public class MainActivity extends AppCompatActivity {
     private static final String BACKUP_FILE_NAME = "hide-my-device.json";
     private static final String BACKUP_PROFILES = "profiles";
+    private static final int MAX_BACKUP_BYTES = 2 * 1024 * 1024;
 
-    /** A global on/off switch: the view in the layout, its preference key and its default. */
-    private static final class Toggle {
-        final int viewId;
-        final String key;
-        final boolean defaultValue;
-
+    /** A global on/off switch: the view in the layout, its preference key, default and store. */
+    private record Toggle(int viewId, String key, boolean defaultValue, boolean uiOnly) {
         Toggle(int viewId, String key, boolean defaultValue) {
-            this.viewId = viewId;
-            this.key = key;
-            this.defaultValue = defaultValue;
+            this(viewId, key, defaultValue, false);
         }
     }
 
@@ -79,15 +75,19 @@ public class MainActivity extends AppCompatActivity {
             new Toggle(R.id.spoof_wifi_scans, Prefs.SPOOF_WIFI_SCANS, false),
             new Toggle(R.id.realistic_sensors, Prefs.REALISTIC_SENSORS, false),
             new Toggle(R.id.proxy_enabled, Prefs.PROXY_ENABLED, false),
-            new Toggle(R.id.check_updates, Prefs.CHECK_UPDATES, true),
+            new Toggle(R.id.check_updates, Prefs.CHECK_UPDATES, true, true),
     };
 
     private final Map<Field, TextView> valueViews = new EnumMap<>(Field.class);
     private final MaterialSwitch[] switchViews = new MaterialSwitch[TOGGLES.length];
 
     private SharedPreferences prefs;
+    private SharedPreferences localPrefs;
+    private SharedPreferences uiPrefs;
     private ProfileManager profileManager;
-    private boolean worldReadable;
+    private boolean remoteActive;
+
+    private final App.ServiceListener serviceListener = this::applyService;
 
     private View fab;
     private TextView statusText;
@@ -104,22 +104,14 @@ public class MainActivity extends AppCompatActivity {
                 // Nothing to do either way: the snackbar covers the refusal.
             });
 
-    /** Replaced by {@link Hook} to return true when the framework has loaded the module. */
-    public static boolean isModuleActive() {
-        return false;
-    }
-
     @Override
-    @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
-        try {
-            prefs = getSharedPreferences(Prefs.NAME, MODE_WORLD_READABLE);
-            worldReadable = true;
-        } catch (SecurityException e) {
-            prefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE);
-        }
+        localPrefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE);
+        prefs = resolvePrefs(App.getService());
+        uiPrefs = getSharedPreferences(Prefs.UI_NAME, MODE_PRIVATE);
+        migrateUiPrefsIfNeeded();
 
-        int nightMode = prefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        int nightMode = uiPrefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         AppCompatDelegate.setDefaultNightMode(nightMode);
 
         DynamicColors.applyToActivityIfAvailable(this);
@@ -158,9 +150,9 @@ public class MainActivity extends AppCompatActivity {
             View item = inflater.inflate(R.layout.item_field, list, false);
             ((TextView) item.findViewById(R.id.title)).setText(field.title);
             valueViews.put(field, item.findViewById(R.id.value));
-            item.findViewById(R.id.edit).setOnClickListener(v -> edit(field));
+            item.findViewById(R.id.edit).setOnClickListener(v -> openField(field));
             item.findViewById(R.id.random).setOnClickListener(v -> randomize(field));
-            item.setOnClickListener(v -> edit(field));
+            item.setOnClickListener(v -> openField(field));
             item.setOnLongClickListener(v -> copy(field));
             list.addView(item);
         }
@@ -190,21 +182,126 @@ public class MainActivity extends AppCompatActivity {
         });
 
         requestNotificationPermission();
-        UpdateChecker.checkInBackground(this, prefs, false, this::offerUpdate);
+        UpdateChecker.checkInBackground(this, uiPrefs, false, this::offerUpdate);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        App.addListener(serviceListener);
+        applyService(App.getService());
+    }
+
+    @Override
+    protected void onStop() {
+        App.removeListener(serviceListener);
+        super.onStop();
+    }
+
+    private SharedPreferences resolvePrefs(XposedService service) {
+        if (service != null && (service.getFrameworkProperties() & XposedService.PROP_CAP_REMOTE) != 0) {
+            try {
+                SharedPreferences remote = service.getRemotePreferences(Prefs.NAME);
+                migrateLocalPrefsToRemote(remote);
+                remoteActive = true;
+                return remote;
+            } catch (Throwable ignored) {
+            }
+        }
+        remoteActive = false;
+        return localPrefs;
+    }
+
+    private void applyService(XposedService service) {
+        boolean wasActive = remoteActive;
+        SharedPreferences next = resolvePrefs(service);
+        if (next != prefs || wasActive != remoteActive) {
+            prefs = next;
+            profileManager = new ProfileManager(prefs);
+            refresh();
+        } else {
+            showStatus();
+        }
+    }
+
+    /** Copies values saved in local {@code ids.xml} to libxposed remote preferences on upgrade. */
+    private void migrateLocalPrefsToRemote(SharedPreferences remote) {
+        if (!remote.getAll().isEmpty() || localPrefs.getAll().isEmpty()) {
+            return;
+        }
+        SharedPreferences.Editor editor = remote.edit();
+        for (Map.Entry<String, ?> entry : localPrefs.getAll().entrySet()) {
+            String key = entry.getKey();
+            Object value = entry.getValue();
+            if (Prefs.DARK_THEME_MODE.equals(key) || Prefs.CHECK_UPDATES.equals(key)
+                    || Prefs.LAST_UPDATE_CHECK.equals(key)) {
+                continue;
+            }
+            if (value instanceof String s) {
+                editor.putString(key, s);
+            } else if (value instanceof Boolean b) {
+                editor.putBoolean(key, b);
+            } else if (value instanceof Integer i) {
+                editor.putInt(key, i);
+            } else if (value instanceof Long l) {
+                editor.putLong(key, l);
+            }
+        }
+        editor.commit();
+    }
+
+    /** Moves app-only settings out of the shared hook prefs file on upgrades. */
+    private void migrateUiPrefsIfNeeded() {
+        boolean migrated = false;
+        SharedPreferences.Editor uiEditor = uiPrefs.edit();
+        SharedPreferences.Editor hookEditor = localPrefs.edit();
+        if (!uiPrefs.contains(Prefs.DARK_THEME_MODE) && localPrefs.contains(Prefs.DARK_THEME_MODE)) {
+            try {
+                uiEditor.putInt(Prefs.DARK_THEME_MODE,
+                        localPrefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
+            } catch (ClassCastException ignored) {
+            }
+            hookEditor.remove(Prefs.DARK_THEME_MODE);
+            migrated = true;
+        }
+        if (!uiPrefs.contains(Prefs.CHECK_UPDATES) && localPrefs.contains(Prefs.CHECK_UPDATES)) {
+            try {
+                uiEditor.putBoolean(Prefs.CHECK_UPDATES, localPrefs.getBoolean(Prefs.CHECK_UPDATES, true));
+            } catch (ClassCastException ignored) {
+            }
+            hookEditor.remove(Prefs.CHECK_UPDATES);
+            migrated = true;
+        }
+        if (!uiPrefs.contains(Prefs.LAST_UPDATE_CHECK) && localPrefs.contains(Prefs.LAST_UPDATE_CHECK)) {
+            try {
+                uiEditor.putLong(Prefs.LAST_UPDATE_CHECK, localPrefs.getLong(Prefs.LAST_UPDATE_CHECK, 0L));
+            } catch (ClassCastException ignored) {
+            }
+            hookEditor.remove(Prefs.LAST_UPDATE_CHECK);
+            migrated = true;
+        }
+        if (migrated) {
+            uiEditor.apply();
+            hookEditor.commit();
+        }
+    }
+
+    private SharedPreferences storeFor(Toggle toggle) {
+        return toggle.uiOnly ? uiPrefs : prefs;
     }
 
     private void updateThemeIcon(MenuItem item) {
         if (item == null) return;
-        int current = prefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
-        boolean isDark;
-        if (current == AppCompatDelegate.MODE_NIGHT_YES) {
-            isDark = true;
-        } else if (current == AppCompatDelegate.MODE_NIGHT_NO) {
-            isDark = false;
-        } else {
-            int nightModeFlags = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-            isDark = (nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES);
-        }
+        int current = uiPrefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        boolean isDark = switch (current) {
+            case AppCompatDelegate.MODE_NIGHT_YES -> true;
+            case AppCompatDelegate.MODE_NIGHT_NO -> false;
+            default -> {
+                int nightModeFlags = getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                yield nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            }
+        };
         item.setIcon(isDark ? R.drawable.ic_dark_mode : R.drawable.ic_light_mode);
     }
 
@@ -214,7 +311,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-                || !prefs.getBoolean(Prefs.CHECK_UPDATES, true)) {
+                || !uiPrefs.getBoolean(Prefs.CHECK_UPDATES, true)) {
             return;
         }
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -241,7 +338,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showThemeDialog(MenuItem themeItem) {
-        int current = prefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        int current = uiPrefs.getInt(Prefs.DARK_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         int selectedIndex = 0;
         if (current == AppCompatDelegate.MODE_NIGHT_NO) {
             selectedIndex = 1;
@@ -266,7 +363,7 @@ public class MainActivity extends AppCompatActivity {
                     } else {
                         mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
                     }
-                    prefs.edit().putInt(Prefs.DARK_THEME_MODE, mode).commit();
+                    uiPrefs.edit().putInt(Prefs.DARK_THEME_MODE, mode).apply();
                     AppCompatDelegate.setDefaultNightMode(mode);
                     updateThemeIcon(themeItem);
                     dialog.dismiss();
@@ -386,7 +483,7 @@ public class MainActivity extends AppCompatActivity {
     // ------------------------------------------------------------------ state
 
     private void showStatus() {
-        boolean active = worldReadable || isModuleActive();
+        boolean active = remoteActive;
         statusText.setText(active ? R.string.status_active : R.string.status_inactive);
         statusIcon.setImageResource(active ? R.drawable.ic_shield_on : R.drawable.ic_shield_off);
         int bg = MaterialColors.getColor(statusCard, active
@@ -401,10 +498,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindSwitch(MaterialSwitch view, Toggle toggle) {
-        view.setChecked(prefs.getBoolean(toggle.key, toggle.defaultValue));
+        SharedPreferences store = storeFor(toggle);
+        view.setChecked(store.getBoolean(toggle.key, toggle.defaultValue));
         view.setOnCheckedChangeListener((button, checked) -> {
-            if (prefs.getBoolean(toggle.key, toggle.defaultValue) != checked) {
-                commit(prefs.edit().putBoolean(toggle.key, checked), getString(R.string.saved));
+            if (store.getBoolean(toggle.key, toggle.defaultValue) != checked) {
+                if (toggle.uiOnly) {
+                    store.edit().putBoolean(toggle.key, checked).apply();
+                    show(getString(R.string.saved));
+                } else {
+                    commit(store.edit().putBoolean(toggle.key, checked), getString(R.string.saved));
+                }
             }
         });
     }
@@ -414,12 +517,12 @@ public class MainActivity extends AppCompatActivity {
         updateProfileName();
 
         for (int i = 0; i < TOGGLES.length; i++) {
-            switchViews[i].setChecked(prefs.getBoolean(TOGGLES[i].key, TOGGLES[i].defaultValue));
+            Toggle toggle = TOGGLES[i];
+            switchViews[i].setChecked(storeFor(toggle).getBoolean(toggle.key, toggle.defaultValue));
         }
 
-        for (Map.Entry<Field, TextView> entry : valueViews.entrySet()) {
-            String value = Prefs.string(prefs, entry.getKey().key);
-            TextView view = entry.getValue();
+        valueViews.forEach((field, view) -> {
+            String value = Prefs.string(prefs, field.key);
             if (value.isEmpty()) {
                 view.setText(R.string.not_set);
                 view.setAlpha(0.6f);
@@ -427,7 +530,7 @@ public class MainActivity extends AppCompatActivity {
                 view.setText(value);
                 view.setAlpha(1f);
             }
-        }
+        });
     }
 
     private void save(Map<Field, String> values) {
@@ -435,9 +538,9 @@ public class MainActivity extends AppCompatActivity {
         for (Map.Entry<Field, String> entry : values.entrySet()) {
             editor.putString(entry.getKey().key, entry.getValue());
         }
-        // One JSON write for the whole batch: the profile store used to be re-serialised and
-        // committed once per field, which meant around 25 synchronous writes per "Random all".
-        profileManager.updateActiveProfile(values);
+        // Stage the updated profiles JSON into the same editor so flat keys and profiles hit disk
+        // in one synchronous commit().
+        profileManager.putActiveProfileIntoEditor(editor, values);
         commit(editor, getString(R.string.saved));
     }
 
@@ -446,26 +549,12 @@ public class MainActivity extends AppCompatActivity {
         if (editor != null) {
             editor.commit();
         }
-        if (!worldReadable) {
-            makeReadableForClassicXposed();
-        }
         refresh();
         show(message);
     }
 
     private void show(CharSequence message) {
         Snackbar.make(fab, message, Snackbar.LENGTH_SHORT).setAnchorView(fab).show();
-    }
-
-    @SuppressWarnings("ResultOfMethodCallIgnored")
-    private void makeReadableForClassicXposed() {
-        File dataDir = new File(getApplicationInfo().dataDir);
-        File prefsDir = new File(dataDir, "shared_prefs");
-        File file = new File(prefsDir, Prefs.NAME + ".xml");
-        dataDir.setExecutable(true, false);
-        prefsDir.setExecutable(true, false);
-        prefsDir.setReadable(true, false);
-        file.setReadable(true, false);
     }
 
     // ------------------------------------------------------------------ fields
@@ -490,6 +579,20 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
+    private void openField(Field field) {
+        if (field == Field.HIDDEN_APPS) {
+            AppPickerDialog.showApps(this, field.title, Prefs.string(prefs, field.key),
+                    csv -> save(Collections.singletonMap(field, csv)),
+                    () -> edit(field));
+        } else if (field == Field.HIDDEN_KEYBOARDS) {
+            AppPickerDialog.showKeyboards(this, field.title, Prefs.string(prefs, field.key),
+                    csv -> save(Collections.singletonMap(field, csv)),
+                    () -> edit(field));
+        } else {
+            edit(field);
+        }
+    }
+
     private void edit(Field field) {
         View view = getLayoutInflater().inflate(R.layout.dialog_edit, null);
         TextInputLayout layout = view.findViewById(R.id.input_layout);
@@ -506,18 +609,27 @@ public class MainActivity extends AppCompatActivity {
                 .setNeutralButton(R.string.random, null)
                 .create();
 
+        final java.util.concurrent.atomic.AtomicReference<Map<Field, String>> pendingLinked =
+                new java.util.concurrent.atomic.AtomicReference<>();
         dialog.setOnShowListener(d -> {
             dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                input.setText(Randomizer.linked(field, currentOperator()).get(field));
+                Map<Field, String> generated = Randomizer.linked(field, currentOperator());
+                pendingLinked.set(generated);
+                input.setText(generated.get(field));
                 layout.setError(null);
             });
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
-                String value = String.valueOf(input.getText()).trim();
+                String value = field.normalize(String.valueOf(input.getText()));
                 if (!value.isEmpty() && !field.isValid(value)) {
                     layout.setError(getString(R.string.invalid_value, field.hint));
                     return;
                 }
-                save(Collections.singletonMap(field, value));
+                Map<Field, String> linked = pendingLinked.get();
+                if (linked != null && value.equals(linked.get(field))) {
+                    save(linked);
+                } else {
+                    save(Collections.singletonMap(field, value));
+                }
                 dialog.dismiss();
             });
         });
@@ -545,10 +657,11 @@ public class MainActivity extends AppCompatActivity {
         if (uri == null) {
             return;
         }
+        String serialized;
         try {
             JSONObject json = new JSONObject();
             for (Toggle toggle : TOGGLES) {
-                json.put(toggle.key, prefs.getBoolean(toggle.key, toggle.defaultValue));
+                json.put(toggle.key, storeFor(toggle).getBoolean(toggle.key, toggle.defaultValue));
             }
             for (Field field : Field.values()) {
                 json.put(field.key, Prefs.string(prefs, field.key));
@@ -559,37 +672,81 @@ public class MainActivity extends AppCompatActivity {
             }
             json.put(BACKUP_PROFILES, profiles);
             json.put(Prefs.ACTIVE_PROFILE_ID, Prefs.string(prefs, Prefs.ACTIVE_PROFILE_ID));
-
-            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                out.write(json.toString(2).getBytes(StandardCharsets.UTF_8));
-            }
-            show(getString(R.string.exported));
+            serialized = json.toString(2);
         } catch (Exception e) {
             show(getString(R.string.export_failed, e.getMessage()));
+            return;
         }
+
+        new Thread(() -> {
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) {
+                    throw new java.io.IOException("Could not open output stream");
+                }
+                out.write(serialized.getBytes(StandardCharsets.UTF_8));
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        show(getString(R.string.exported));
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        show(getString(R.string.export_failed, e.getMessage()));
+                    }
+                });
+            }
+        }, "export-backup").start();
     }
 
     private void importFrom(Uri uri) {
         if (uri == null) {
             return;
         }
-        try {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                byte[] buffer = new byte[4096];
-                for (int n; (n = in.read(buffer)) > 0; ) {
-                    bytes.write(buffer, 0, n);
+        new Thread(() -> {
+            try {
+                String content;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) {
+                        throw new java.io.IOException("Could not open input stream");
+                    }
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    int total = 0;
+                    for (int n; (n = in.read(buffer)) > 0; ) {
+                        total += n;
+                        if (total > MAX_BACKUP_BYTES) {
+                            throw new java.io.IOException("Backup file is too large");
+                        }
+                        bytes.write(buffer, 0, n);
+                    }
+                    content = bytes.toString(StandardCharsets.UTF_8.name());
                 }
+                JSONObject json = new JSONObject(content);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        applyImportedJson(json);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        show(getString(R.string.import_failed, e.getMessage()));
+                    }
+                });
             }
-            JSONObject json = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        }, "import-backup").start();
+    }
 
+    private void applyImportedJson(JSONObject json) {
+        try {
             Map<Field, String> values = new EnumMap<>(Field.class);
             int skipped = 0;
             for (Field field : Field.values()) {
                 if (!json.has(field.key)) {
                     continue;
                 }
-                String value = json.optString(field.key, "").trim();
+                String value = field.normalize(json.optString(field.key, ""));
                 if (value.isEmpty() || field.isValid(value)) {
                     values.put(field, value);
                 } else {
@@ -597,30 +754,57 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
+            boolean hasProfiles = json.has(BACKUP_PROFILES);
+            JSONArray sanitizedProfiles = null;
+            if (hasProfiles) {
+                JSONArray rawProfiles = json.getJSONArray(BACKUP_PROFILES);
+                sanitizedProfiles = new JSONArray();
+                for (int i = 0; i < rawProfiles.length(); i++) {
+                    JSONObject obj = rawProfiles.optJSONObject(i);
+                    if (obj == null) {
+                        skipped++;
+                        continue;
+                    }
+                    Profile profile = Profile.fromJson(obj);
+                    for (Field field : Field.values()) {
+                        String rawVal = profile.getValue(field.key);
+                        if (rawVal.isEmpty()) {
+                            continue;
+                        }
+                        String normalized = field.normalize(rawVal);
+                        if (field.isValid(normalized)) {
+                            profile.setValue(field.key, normalized);
+                        } else {
+                            profile.setValue(field.key, "");
+                            skipped++;
+                        }
+                    }
+                    sanitizedProfiles.put(profile.toJson());
+                }
+            }
+
             SharedPreferences.Editor editor = prefs.edit();
+            SharedPreferences.Editor uiEditor = uiPrefs.edit();
             for (Map.Entry<Field, String> entry : values.entrySet()) {
                 editor.putString(entry.getKey().key, entry.getValue());
             }
             for (Toggle toggle : TOGGLES) {
                 if (json.has(toggle.key)) {
-                    editor.putBoolean(toggle.key, json.optBoolean(toggle.key, toggle.defaultValue));
+                    SharedPreferences.Editor target = toggle.uiOnly ? uiEditor : editor;
+                    target.putBoolean(toggle.key, json.optBoolean(toggle.key, toggle.defaultValue));
                 }
             }
-            boolean hasProfiles = json.has(BACKUP_PROFILES);
-            if (hasProfiles) {
-                editor.putString(Prefs.PROFILES_DATA, json.getJSONArray(BACKUP_PROFILES).toString());
+            if (sanitizedProfiles != null && sanitizedProfiles.length() > 0) {
+                editor.putString(Prefs.PROFILES_DATA, sanitizedProfiles.toString());
                 editor.putString(Prefs.ACTIVE_PROFILE_ID, json.optString(Prefs.ACTIVE_PROFILE_ID, ""));
             }
+            uiEditor.apply();
             editor.commit();
 
-            if (hasProfiles) {
-                // The backup replaced the profile store, so drop the stale in-memory copy before
-                // anything can write it back out, then mirror the active profile into the flat keys
-                // so the two cannot disagree.
+            if (sanitizedProfiles != null && sanitizedProfiles.length() > 0) {
                 profileManager.reload();
                 profileManager.setActiveProfile(profileManager.getActiveProfile());
             } else {
-                // A backup from a build without profiles: fold its values into the active one.
                 profileManager.updateActiveProfile(values);
             }
             commit(null, getString(R.string.imported, values.size(), skipped));
